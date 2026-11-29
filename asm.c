@@ -3,7 +3,6 @@
 #include <string.h>
 #include <ctype.h>
 #include "asm.h"
-#include "table.h"
 #include "io.h"
 #include "vm.h"
 
@@ -102,9 +101,12 @@ static char* read_token(const char* source, int* pos) {
         cur=source[++(*pos)];
         len++;
     }
+
     if(len == 0) {
+        free(token);
         return NULL;
     }
+
     //printf("%s %llu\n", token, strlen(token));
     return token;
 }
@@ -180,7 +182,7 @@ int asm_compile(Assembler* a, const char* source) {
                     addr->constants,
                     addr->constants_count,
                     addr->arity,
-                    lobj_str(tokname),
+                    lobj_str(tokname), // we can free operand since lobj_str copies
                     0);
                 int constant = add_constant( a, into_lobj(vm_closure_create(fn)));
                 write_byte(a, constant);
@@ -189,6 +191,7 @@ int asm_compile(Assembler* a, const char* source) {
                 int constant = add_constant(a, lobj_num(value));
                 write_byte(a, constant);
             }
+            free(operand);
         } else if (strcmp(token, "ADD") == 0) {
             write_byte(a, I_ADD);
         } else if (strcmp(token, "SUB") == 0) {
@@ -222,6 +225,7 @@ int asm_compile(Assembler* a, const char* source) {
             write_byte(a, parse_number(token));
         } else if (strcmp(token, "JMP") == 0) {
             write_byte(a, I_JMP);
+            free(token); // old token gets freed 
             token = read_operand(source, &pos, "JMP");
             int offset = parse_number(token);
             write_uint16_t(a, offset);
@@ -294,12 +298,12 @@ int main(int argc, char** argv) {
     printf("Finding main entry...\n");
     lobj main = asm_get_entry(&assembler);
     printf("Found main entry...\n");
+
     vm_create(&vm);
     int result = vm_exec(&vm, &main, 0);
+
     asm_free(&assembler);
     vm_free(&vm);
     free(program);
     return result;
 }
-
-
