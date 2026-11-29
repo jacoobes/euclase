@@ -48,9 +48,8 @@ int main(int argc, char **argv) {
             vm_create(&vm);
 
             lobj main = compiler_link(&compiler, &vm);
-            
-
             vm_exec(&vm, &main, 0);
+
             vm_free(&vm);
 
             gc_shutdown();

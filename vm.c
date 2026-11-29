@@ -346,7 +346,7 @@ void vm_stacktrace(VM* vm, char* error) {
 
 
 int vm_exec(VM *vm, lobj* main, int flags) {
-
+    vm_push(vm, *main);
     //ignite the virtual machine with the first call frame
     int res = apply(vm, (vm_closure*)main->v.obj, 0); 
     //////
@@ -550,7 +550,13 @@ int vm_exec(VM *vm, lobj* main, int flags) {
 #endif
                 //return from last frame
                 if(vm->frame_count == 0) {
-                    vm_pop(vm);
+                    // to ensure clean state.
+                    // this fixes some seg faults and buffer overflows, but does not keep stack end 
+                    // at a consistent state. for example a var edclar
+                    vm->stack_top = cur_frame->slots;
+#ifdef DEBUG
+                printf("END PROGRAM "); 
+#endif
                     return 0;
                 }
                 // push to top of stack
@@ -619,7 +625,6 @@ int vm_exec(VM *vm, lobj* main, int flags) {
 
                 // set value
                 table_set(vm->globals, name, value);
-//                table_print(vm->globals);
                 vm_pop(vm);
             } break;
             case I_GET_UPVALUE: {

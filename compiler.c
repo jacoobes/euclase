@@ -262,8 +262,6 @@ lobj compiler_link(Compiler* compiler, VM* vm) {
     vm_push(vm, into_lobj(fn));   // unrooted while its closure is allocated
     vm_closure* mainfn = vm_closure_create(fn);
     vm_pop(vm);
-    // mainfn is unrooted until vm_exec puts it in a call frame (apply doesn't
-    // allocate), so nothing may allocate between here and vm_exec
     return into_lobj(mainfn);
 }
 

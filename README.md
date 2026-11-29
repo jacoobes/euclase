@@ -343,7 +343,4 @@ Other samples can be found in the [samples directory](./sample)
 ## bugs?
 - overflow on large numbers (fact 255) would seg fault
     - check for overflow
-- garbage collection bugs
-- let scopes
 - while loops dont accept more than one form
-
