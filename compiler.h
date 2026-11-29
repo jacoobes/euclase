@@ -87,26 +87,19 @@ typedef struct {
 
 
 void compiler_create(Compiler *compiler); 
-
 void compiler_destroy(Compiler *compiler); 
-
 int compiler_write_byte(const Compiler *compiler, const uint8_t byte); 
-
 // adds value to current units' compiler pool. Returns the size of array after pushing
 int compiler_add_const(const Compiler *compiler, const Const value); 
-
 // emits I_LOAD and adds constant to current unit's compiler pool
 void compiler_load_const(const Compiler* compiler, Const constant); 
 size_t compiler_leave_scope(Compiler* lc); 
 void compiler_enter_scope(const Compiler* lc);
-
 int compiler_jump_emit(const Compiler* compiler, const enum Instruction instruction);
-
 Local* localchart_find(const LocalChart* lc, const char* symbol);
 int localchart_insert(LocalChart *lc, const char* symbol, int slot);
 // writes an opcode and applies its stack effect to current_unit->stack_depth
 void compiler_emit_op(const Compiler* compiler, enum Instruction op);
-
 void compiler_jump_patch(const Compiler* compiler, size_t ushort_begin, size_t jump_loc);
 void compileunit_write_ushort(CompileUnit* cur_unit, const unsigned short jump_loc);
 

@@ -389,7 +389,32 @@ void test_call_expr_head() {
     printf("test_call_expr_head passed!\n");
 }
 
+// main's closure sits in slot 0 of the entry frame like any callee, so
+// SET_LOCAL 0 can't hit the fields before vm->stack, and the final RETURN
+// leaves the stack empty instead of popping below it (issue #12).
+void test_main_frame_slots() {
+    const char* srcs[] = {
+        "(@__main__ 5)",  // SET_LOCAL 0 in main
+        "(var x 1)",      // top level leaves nothing on the stack
+        "(fn (f ()) 1)",
+        "",
+    };
+    for (size_t i = 0; i < sizeof srcs / sizeof *srcs; i++) {
+        VM vm;
+        lobj main = compile_and_link(srcs[i], &vm);
+        HashTable* globals = vm.globals;
+        HashTable* strings = vm.strings;
+        assert(vm_exec(&vm, &main, 0) == 0);
+        assert(vm.globals == globals && vm.strings == strings);
+        assert(vm.stack_top == vm.stack);
+        vm_free(&vm);
+        gc_shutdown();
+    }
+    printf("test_main_frame_slots passed!\n");
+}
+
 int main() {
+    test_main_frame_slots();
     test_let_duplicate_binding();
     test_if_arity();
     test_and();
