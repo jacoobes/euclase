@@ -19,10 +19,6 @@ int main(int argc, char **argv) {
     
     if (argc > 1 && strcmp(argv[1], "-e") == 0) {
         if (argc == 2) {
-//          const char *filename = argv[2];
-//          size_t size_read;
-//          char *buffer = read_file(filename, &size_read);
-//
             const char* fib = QUOTE( 
                 (fn (cookie (a))
                     (fn (brownie (b))
