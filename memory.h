@@ -17,6 +17,7 @@ void collect_garbage(VM* vm);
     reallocate(pointer, sizeof(type) * (oldCount), 0)
 
 // MALLOC with casting
+// allocating X can free any older object that isn't rooted, but never X itself
 #define ALLOCATE(ty, count) \
     ((ty*)reallocate(NULL, 0, sizeof(ty) * (count)))
 

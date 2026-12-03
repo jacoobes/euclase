@@ -1,23 +1,25 @@
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 #include "asm.h"
+#include "darray.h"
+#include "gc.h"
 #include "io.h"
 #include "vm.h"
 
 #define ASM_CHUNK_SIZE 256
 
 static void label_init(Label* l, char* name, int arity) { 
-    l->code = NULL;
     l->arity = arity;
-    l->capacity = 0;
-    l->count = 0;
-    l->constants = malloc(sizeof(lobj) * ASM_CHUNK_SIZE); 
-    l->constants_count = 0;
+
+    darray_init(l->code);
+    darray_init(l->constants);
     l->name = name;
-    l->address=l->count;
 }
+
+
 static void labels_write(Assembler* assembler, char* name, int arity) {
     Label* l = malloc(sizeof(Label) * 1);
     label_init(l, name, arity);
@@ -33,12 +35,12 @@ static Label* labels_find(LabelArray* array, const char* name) {
             return *labl;
         }
     }
-    printf("found nothind\n");
     return NULL;
 }
 
-void asm_init(Assembler* a) {
+void asm_init(Assembler* a, VM* vm) {
     a->current_label = NULL;
+    a->vm=vm;
     darray_init(a->labels);
 }
 
@@ -49,14 +51,7 @@ static void write_byte(Assembler* a, uint8_t byte) {
         fprintf(stderr, "Instruction found before any label; start with a label such as ':main 0'\n");
         exit(1);
     }
-    if (current_label->capacity < current_label->count + 1) {
-        int new_capacity = current_label->capacity == 0 ? 8 : current_label->capacity * 2;
-        current_label->code = realloc(current_label->code, new_capacity);
-        current_label->capacity = new_capacity;
-    }
-    
-    current_label->code[current_label->count] = byte;
-    current_label->count++;
+    darray_append(current_label->code,byte); 
     //printf("WRITING %d to %s\n", byte, current_label->name);
 }
 
@@ -67,12 +62,13 @@ static void write_uint16_t(Assembler* a, uint16_t value) {
 
 static int add_constant(Assembler* a, lobj value) {
     Label* cur = a->current_label;
-    if (cur->constants_count >= ASM_CHUNK_SIZE) {
+    if (darray_size(cur->constants) >= ASM_CHUNK_SIZE) {
         printf("Too many constants in one chunk.\n");
         exit(1);
     }
-    cur->constants[cur->constants_count] = value;
-    return cur->constants_count++;
+    size_t size = darray_size(cur->constants);
+    darray_append(cur->constants, value);
+    return size;
 }
 
 static long parse_number(const char* token) {
@@ -176,15 +172,39 @@ int asm_compile(Assembler* a, const char* source) {
                     printf("Could not find label %s", tokname);
                     exit(1);
                 }
-                vm_function* fn = vm_function_create(
-                    addr->code,
-                    addr->count,
-                    addr->constants,
-                    addr->constants_count,
+                 
+                uint8_t* code = malloc(addr->code.size * sizeof(uint8_t));
+                memcpy(code, addr->code.item, addr->code.size * sizeof(uint8_t));
+
+
+                lobj* constants = malloc((addr->constants.size * sizeof(lobj)));
+                memcpy(constants, addr->constants.item, (addr->constants.size * sizeof(lobj)));
+                
+                vm_push(a->vm, lobj_str(tokname));
+                    
+
+                vm_function* fn = vm_function_create( // ALLOCATE can trigger a collection on fn name.
+                    code,
+                    addr->code.size,
+
+                    constants,
+                    addr->constants.size,
+
                     addr->arity,
-                    lobj_str(tokname), // we can free operand since lobj_str copies
+                    a->vm->stack_top[-1],  // pointer to where the string is currently 
                     0);
-                int constant = add_constant( a, into_lobj(vm_closure_create(fn)));
+                vm_push(a->vm, into_lobj(fn));
+
+                vm_push(a->vm, into_lobj(vm_closure_create(AS_FUNC(a->vm->stack_top[-1]))));
+
+                lobj closure = vm_pop(a->vm);
+                vm_pop(a->vm); // fn: the closure holds it now
+                vm_pop(a->vm); // name: the fn holds it now
+                // label constants are a plain darray the GC never walks, so the
+                // closure stays rooted on the VM stack until asm_get_entry
+                // ponytail: one stack slot per LOAD :label, root the labels in mark_roots if programs outgrow the 256-slot stack
+                vm_push(a->vm, closure);
+                int constant = add_constant(a, closure);
                 write_byte(a, constant);
             } else {
                 int value = parse_number(operand);
@@ -255,16 +275,38 @@ int asm_compile(Assembler* a, const char* source) {
 }
 
 lobj asm_get_entry(Assembler* a) {
-    Label* l = labels_find(&a->labels, "main"); 
-    if(l == NULL) {
+    Label* addr = labels_find(&a->labels, "main"); 
+    if(addr == NULL) {
         printf("Could not find entrypoint?\n");
         exit(0);
     }
-    vm_function* f = vm_function_create(
-                       l->code, l->count,
-                       l->constants, l->constants_count,
-                       l->arity, lobj_str("__main__"), 0);
-    return into_lobj(vm_closure_create(f));
+
+    uint8_t* code = malloc(addr->code.size * sizeof(uint8_t));
+    memcpy(code, addr->code.item, addr->code.size * sizeof(uint8_t));
+
+
+    lobj* constants = malloc(addr->constants.size * sizeof(lobj));
+    memcpy(constants, addr->constants.item, (addr->constants.size * sizeof(lobj)));
+
+    vm_push(a->vm, lobj_str("__main__"));
+
+    vm_function* fn = vm_function_create(
+        code,
+        addr->code.size,
+
+        constants,
+        addr->constants.size,
+
+        addr->arity,
+        a->vm->stack_top[-1],
+        0);
+    vm_push(a->vm, into_lobj(fn));
+    lobj closure = into_lobj(vm_closure_create(AS_FUNC(a->vm->stack_top[-1])));
+
+    // main's fn->values now roots every LOAD :label closure, so drop the stack
+    // roots. Nothing allocates before vm_exec pushes main into slot 0.
+    a->vm->stack_top = a->vm->stack;
+    return closure;
 }
 
 void asm_free(Assembler* a) {
@@ -272,6 +314,8 @@ void asm_free(Assembler* a) {
     Label** labl;
     darray_foreach(labl, a->labels) {
         free((*labl)->name);
+        darray_free((*labl)->code);
+        darray_free((*labl)->constants);
         free(*labl);
     }
     darray_free(a->labels);
@@ -285,25 +329,27 @@ int main(int argc, char** argv) {
     char* program = read_file(argv[2], &read);
     if (program == NULL) return 1;
 
+    
+
+    VM vm;
+    gc_init(&vm);
+    vm_create(&vm);
+
     Assembler assembler;
-    asm_init(&assembler);
+    asm_init(&assembler, &vm);
     printf("Compiling...\n");
     asm_compile(&assembler, program);
     
-    // ponytail: no gc_init, so the GC stays off for assembled programs. The
-    // assembler builds objects before the VM exists; enabling it needs them
-    // rooted the way compiler_link does.
-    VM vm;
-
+    
     printf("Finding main entry...\n");
     lobj main = asm_get_entry(&assembler);
     printf("Found main entry...\n");
 
-    vm_create(&vm);
     int result = vm_exec(&vm, &main, 0);
 
     asm_free(&assembler);
     vm_free(&vm);
+    gc_shutdown();
     free(program);
     return result;
 }

@@ -12,12 +12,9 @@ typedef struct {
    
     int arity;
 
-    uint8_t* code;
-    int capacity;
-    int count;
+    darray(uint8_t) code;
 
-    lobj* constants;
-    int constants_count;
+    darray(lobj) constants;
 } Label;
 
 typedef darray(Label*) LabelArray;
@@ -25,9 +22,10 @@ typedef darray(Label*) LabelArray;
 typedef struct {
     Label* current_label;
     LabelArray labels;
+    VM* vm;
 } Assembler;
 
-void asm_init(Assembler* a);
+void asm_init(Assembler* a, VM* vm);
 void asm_free(Assembler* a);
 int asm_compile(Assembler* a, const char* source);
 lobj asm_get_entry(Assembler* a);
