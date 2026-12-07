@@ -11,15 +11,15 @@
 
 #define ASM_CHUNK_SIZE 256
 
-static void label_init(Label* l, const char* name, int arity) { 
+static void label_init(Label* l, Tok name, int arity) { 
     l->arity = arity;
     darray_init(l->code);
     darray_init(l->constants);
-    l->name=(Tok){.start=name, .len=strlen(name) };
+    l->name=name;
 }
 
 
-static void labels_write(Assembler* assembler, const char* name, int arity) {
+static void labels_write(Assembler* assembler, Tok name, int arity) {
     Label* l = malloc(sizeof(Label) * 1);
     label_init(l, name, arity);
     assembler->current_label = l;
@@ -69,11 +69,17 @@ static int add_constant(Assembler* a, AsmConst value) {
     return size;
 }
 
+static void tok_print(FILE* f, Tok t) {
+    fwrite(t.start, 1, t.len, f);
+}
+
 static long parse_number(Tok t) {
     char* end;
     long value = strtol(t.start, &end, 10);
     if (t.len == 0 || end != t.start + t.len) {
-        fprintf(stderr, "Invalid number: '%.*s'\n", t.len, t.start);
+        fprintf(stderr, "Invalid number: '");
+        tok_print(stderr, t);
+        fprintf(stderr, "'\n");
         exit(1);
     }
     return value;
@@ -124,7 +130,9 @@ int asm_compile(Assembler* a, const char* source) {
         }
         Tok token = read_token(source, &pos);
 #if DEBUG
-        printf("Token: '%.*s'\n", token.len, token.start);
+        printf("Token: '");
+        tok_print(stdout, token);
+        printf("'\n");
 #endif
         if(token.len == 0) {
             continue;
@@ -135,9 +143,9 @@ int asm_compile(Assembler* a, const char* source) {
                 fprintf(stderr, "Label must have alphanumeric characters greater than length one\n");
                 exit(1);
             }
-            const char* tokname = token.start + 1;
-
+            Tok tokname = {.start = token.start + 1, .len = token.len - 1};
             Tok arity = read_token(source, &pos);
+
             labels_write(a, tokname, parse_number(arity));
             continue;
         }
@@ -152,7 +160,9 @@ int asm_compile(Assembler* a, const char* source) {
                 Tok tokname = (Tok){.start=operand.start+1, .len=operand.len-1};
                 Label* addr = labels_find(&a->labels, tokname);
                 if(!addr) {
-                    printf("Could not find label %*.s", tokname.len, tokname.start);
+                    fprintf(stderr, "Could not find label ");
+                    tok_print(stderr, tokname);
+                    fprintf(stderr, "\n");
                     exit(1);
                 }
                 AsmConst closure_name=(AsmConst){.tag=A_LABEL,
@@ -195,12 +205,12 @@ int asm_compile(Assembler* a, const char* source) {
         } else if (tok_is(token, "JMP")) {
             write_byte(a, I_JMP);
             Tok operand = read_token(source, &pos);
-            int offset = parse_number(token);
+            uint16_t offset = parse_number(operand);
             write_uint16_t(a, offset);
         } else if (tok_is(token, "JMP_FALSY")) {
             write_byte(a, I_JMP_FALSY);
             Tok operand = read_token(source, &pos);
-            uint16_t offset = parse_number(token);
+            uint16_t offset = parse_number(operand);
             write_uint16_t(a, offset);
         } else if (tok_is(token, "LOOP")) {
             write_byte(a, I_LOOP);
@@ -216,41 +226,11 @@ int asm_compile(Assembler* a, const char* source) {
     return 1;
 }
 
-//lobj asm_get_entry(Assembler* a) {
-//    Label* addr = labels_find(&a->labels, "main"); 
-//    if(addr == NULL) {
-//        printf("Could not find entrypoint?\n");
-//        exit(0);
-//    }
-//
-//    uint8_t* code = malloc(addr->code.size * sizeof(uint8_t));
-//    memcpy(code, addr->code.item, addr->code.size * sizeof(uint8_t));
-//
-//
-//    lobj* constants = malloc(addr->constants.size * sizeof(lobj));
-//    memcpy(constants, addr->constants.item, (addr->constants.size * sizeof(lobj)));
-//
-//    vm_push(a->vm, lobj_str("__main__"));
-//
-//    vm_function* fn = vm_function_create(
-//        code,
-//        addr->code.size,
-//
-//        constants,
-//        addr->constants.size,
-//
-//        addr->arity,
-//        a->vm->stack_top[-1],
-//        0);
-//    vm_push(a->vm, into_lobj(fn));
-//    lobj closure = into_lobj(vm_closure_create(AS_FUNC(a->vm->stack_top[-1])));
-//
-//    // main's fn->values now roots every LOAD :label closure, so drop the stack
-//    // roots. Nothing allocates before vm_exec pushes main into slot 0.
-//    
-//    //a->vm->stack_top = a->vm->stack;
-//    return closure;
-//}
+
+lobj asm_link(Assembler* a, VM* vm) {
+}
+
+
 
 void asm_free(Assembler* a) {
     // Free label names
@@ -278,19 +258,17 @@ int main(int argc, char** argv) {
     printf("Compiling...\n");
     asm_compile(&assembler, program);
     
-    //VM vm;
-    //gc_init(&vm);
-    //vm_create(&vm);
+    VM vm;
+    gc_init(&vm);
+    vm_create(&vm);
    
-    //printf("Finding main entry...\n");
-    //lobj main = asm_get_entry(&assembler);
-    //printf("Found main entry...\n");
-
+    printf("Finding main entry...\n");
+    lobj main = asm_link(&assembler, &vm);
     //int result = vm_exec(&vm, &main, 0);
 
     asm_free(&assembler);
-    //vm_free(&vm);
-    //gc_shutdown();
+    vm_free(&vm);
+    gc_shutdown();
     free(program);
     return 0;
 }
